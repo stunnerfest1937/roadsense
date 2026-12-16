@@ -1,0 +1,10 @@
+fastapi
+uvicorn[standard]
+numpy
+pydantic
+# only for training/tests:
+scikit-learn
+pandas
+joblib
+httpx
+pytest

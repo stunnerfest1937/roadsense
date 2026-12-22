@@ -2,16 +2,30 @@ import csv
 import io
 from typing import List, Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
 from . import cells as C
-from .db import connect
-from .detect import MAX_GPS_ERR, detect_events
-from .features import make_windows
+from . import db as D
+from . import geocode as G
+from .analysis import analyse_journey, reanalyse_if_rule_changed
+from .db import connect as _connect
+from .detect import MAX_GPS_ERR
 
 app = FastAPI(title="RoadSense Lite API")
+
+_checked_dbs = set()
+
+
+def connect():
+    """Database connection; the first time per database file, journeys stored
+    with an older bump-detection rule are analysed again."""
+    db = _connect()
+    if D.DB_PATH not in _checked_dbs:
+        reanalyse_if_rule_changed(db)
+        _checked_dbs.add(D.DB_PATH)
+    return db
 
 
 class Reading(BaseModel):
@@ -59,29 +73,22 @@ def upload(body: Upload):
     db.executemany("INSERT INTO marks VALUES (?,?,?)",
                    [(body.journey_id, m.t, m.label) for m in body.marks])
 
-    # 1. detect events
-    windows = make_windows(
-        [r.t / 1000 for r in rs], [r.x for r in rs], [r.y for r in rs], [r.z for r in rs],
-        [r.lat for r in rs], [r.lon for r in rs], [r.speed for r in rs], [r.acc for r in rs])
-    events = detect_events(windows)
-    db.executemany("INSERT INTO events VALUES (?,?,?,?,?,?)",
-                   [(body.journey_id, e["t"], e["lat"], e["lon"], e["label"], e["ptp"])
-                    for e in events])
-
-    # 2. every cell this journey drove through counts as one "pass"
+    # 1. every cell this journey drove through counts as one "pass"
     visited = {C.cell_of(r.lat, r.lon) for r in rs
                if r.acc <= MAX_GPS_ERR and (r.lat or r.lon)}
     for cell in visited:
         db.execute("INSERT OR IGNORE INTO journey_cells(journey_id, cell) VALUES (?,?)",
                    (body.journey_id, cell))
-    for e in events:
-        col = "strong" if e["label"] == "strong_impact" else "small"
-        cell = C.cell_of(e["lat"], e["lon"])
-        db.execute("INSERT OR IGNORE INTO journey_cells(journey_id, cell) VALUES (?,?)",
-                   (body.journey_id, cell))
-        db.execute(f"UPDATE journey_cells SET {col}={col}+1 WHERE journey_id=? AND cell=?",
-                   (body.journey_id, cell))
 
+    # 2. bumps: the whole journey so far is analysed again, because whether a
+    # shock is small or strong depends on the vehicle's normal shake (detect.py)
+    events = analyse_journey(db, body.journey_id)
+
+    if rs:
+        db.execute(
+            "INSERT INTO journey_times VALUES (?,?,?) ON CONFLICT(journey_id) DO UPDATE SET "
+            "first_t=MIN(first_t, excluded.first_t), last_t=MAX(last_t, excluded.last_t)",
+            (body.journey_id, rs[0].t, rs[-1].t))
     db.execute("INSERT INTO batches VALUES (?)", (body.batch_id,))
     db.commit()
     return {"status": "ok", "events": len(events), "cells": len(visited)}
@@ -89,15 +96,18 @@ def upload(body: Upload):
 
 def _aggregate(db, cells: Optional[set] = None):
     rows = db.execute(
-        "SELECT cell, COUNT(DISTINCT journey_id) passes, SUM(small) small, SUM(strong) strong "
-        "FROM journey_cells GROUP BY cell").fetchall()
+        "SELECT jc.cell, COUNT(DISTINCT jc.journey_id) passes, SUM(jc.small) small, "
+        "SUM(jc.strong) strong, MAX(jt.last_t) last_t "
+        "FROM journey_cells jc LEFT JOIN journey_times jt ON jt.journey_id = jc.journey_id "
+        "GROUP BY jc.cell").fetchall()
     out = {}
     for r in rows:
         if cells is not None and r["cell"] not in cells:
             continue
         cond, rate, conf = C.score_cell(r["passes"], r["small"], r["strong"])
         out[r["cell"]] = {"condition": cond, "bad_rate": rate, "confidence": conf,
-                          "passes": r["passes"], "small": r["small"], "strong": r["strong"]}
+                          "passes": r["passes"], "small": r["small"], "strong": r["strong"],
+                          "last_updated": r["last_t"]}  # epoch ms of the newest journey, or None
     return out
 
 
@@ -116,10 +126,12 @@ def get_cells(min_lat: float, min_lon: float, max_lat: float, max_lon: float):
 def get_events(min_lat: float, min_lon: float, max_lat: float, max_lon: float):
     db = connect()
     rows = db.execute(
-        "SELECT lat, lon, label, ptp FROM events "
+        "SELECT lat, lon, label, ptp, floor FROM events "
         "WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?",
         (min_lat, max_lat, min_lon, max_lon)).fetchall()
-    return [dict(r) for r in rows]
+    # severity: how many times stronger than the vehicle's normal shake
+    return [{**dict(r), "severity": round(r["ptp"] / r["floor"], 1) if r["floor"] else None}
+            for r in rows]
 
 
 @app.post("/route-score")
@@ -136,6 +148,7 @@ def route_score(body: RouteBody):
 
     known = [agg[c] for c in route_cells if c in agg and agg[c]["condition"] != "insufficient"]
     coverage = len(known) / len(route_cells)
+    rate = None
     if coverage < 0.2:
         condition = "insufficient"
     else:
@@ -147,6 +160,8 @@ def route_score(body: RouteBody):
         "condition": condition,
         "coverage": round(coverage, 2),
         "coverage_label": "high" if coverage >= 0.6 else "medium" if coverage >= 0.3 else "low",
+        # bumps per cell per pass (strong count triple); lower = smoother. None = not enough data
+        "bad_rate": None if rate is None else round(rate, 3),
         "strong_impacts": sum(a["strong"] for a in agg.values()),
         "small_bumps": sum(a["small"] for a in agg.values()),
         "cells_on_route": len(route_cells),
@@ -168,3 +183,55 @@ def export(journey_id: str):
         w.writerow([r["t"], r["x"], r["y"], r["z"], r["lat"], r["lon"],
                     r["speed"], r["acc"], label])
     return buf.getvalue()
+
+
+@app.get("/places")
+def places(q: str = Query(..., min_length=2, max_length=200),
+           lat: Optional[float] = Query(None, ge=-90, le=90),
+           lon: Optional[float] = Query(None, ge=-180, le=180),
+           limit: int = Query(6, ge=1, le=10),
+           submit: bool = False):
+    """Place suggestions for the Routes screen (India). `lat`/`lon` = where the user is,
+    to rank nearby places first. `submit=true` = user pressed search (allows a slower,
+    stricter fallback search)."""
+    if not G.normalize_query(q) or len(G.normalize_query(q)) < 2:
+        raise HTTPException(422, "query too short")
+    try:
+        results, source = G.search_places(q, lat, lon, limit, submit)
+    except G.GeocoderBusy:
+        raise HTTPException(429, "Place search is busy. Wait a few seconds and try again.")
+    except G.GeocoderUnavailable:
+        raise HTTPException(503, "Place search service is not reachable right now.")
+    return {"query": G.normalize_query(q), "source": source, "results": results}
+
+
+@app.get("/reverse")
+def reverse(lat: float = Query(..., ge=-90, le=90), lon: float = Query(..., ge=-180, le=180)):
+    """Area name for a point (suburb / city level only), for journey start/end labels."""
+    try:
+        area = G.reverse_area(lat, lon)
+    except G.GeocoderBusy:
+        raise HTTPException(429, "Place lookup is busy. Try again shortly.")
+    except G.GeocoderUnavailable:
+        raise HTTPException(503, "Place lookup service is not reachable right now.")
+    if area is None:
+        raise HTTPException(404, "No named area here.")
+    return area
+
+
+@app.get("/journeys/{journey_id}")
+def journey_summary(journey_id: str):
+    """What the server found in one uploaded journey."""
+    db = connect()
+    n = db.execute("SELECT COUNT(*) FROM readings WHERE journey_id=?", (journey_id,)).fetchone()[0]
+    if n == 0:
+        raise HTTPException(404, "journey not uploaded")
+    ev = db.execute("SELECT label, COUNT(*) c FROM events WHERE journey_id=? GROUP BY label",
+                    (journey_id,)).fetchall()
+    counts = {r["label"]: r["c"] for r in ev}
+    cells = db.execute("SELECT COUNT(*) FROM journey_cells WHERE journey_id=?",
+                       (journey_id,)).fetchone()[0]
+    return {"journey_id": journey_id, "readings": n,
+            "small_bumps": counts.get("small_bump", 0),
+            "strong_impacts": counts.get("strong_impact", 0),
+            "cells": cells}

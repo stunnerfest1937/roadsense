@@ -1,90 +1,206 @@
-# RoadSense Lite: starter code (Days 1-13 of the checklist)
+# RoadSense Lite: starter code (Days 1-15 of the checklist)
 
 ```
-backend/   FastAPI server: upload, bump detection, grid cells, route scoring, CSV export, training script
-app/       Flutter app code: record, background tracking, SQLite, upload, road map, route comparison
+backend/         FastAPI server: upload, bump detection, grid cells, route scoring, CSV export, training script
+roadsense_lite/  Flutter Android app (ready to run): home dashboard, record, background tracking, SQLite, upload,
+                 road map, route comparison, journey history, profile & settings
+app/             Original copy of the Flutter source only (lib/ + pubspec.yaml). Not a runnable project; edit roadsense_lite/ instead.
 ```
 
-Status: **backend is tested** (6 automated tests pass). **The Flutter code has NOT been compiled or run**,
-because there was no Flutter SDK where it was written. Expect to fix a few small errors (package versions, a renamed
-parameter). Paste any error into Claude/ChatGPT with the file name and it is usually a one-line fix.
+Status:
+- **Backend is tested**: 30 automated tests pass (`python -m pytest -q`).
+- **App is tested**: 30 tests pass (`flutter test`): route choice, bump detection, number formatting, and layout
+  checks on a small phone (320 × 568) with large text in light and dark theme. `flutter analyze` reports no issues.
+- **The app builds and runs on a real Android phone** (tested on a OnePlus) and reaches the backend over Wi-Fi.
+- Background recording on a real drive still needs testing on your own phones.
+
+## 0. What you need (one-time)
+
+| Tool | Notes |
+|---|---|
+| Python 3.10+ | For the backend. |
+| Flutter (stable, tested with 3.35) | `flutter doctor` should show a ✓ for Flutter. |
+| **Android Studio** | Install it and finish the setup wizard. It installs the Android SDK, `adb` and Java, which Flutter needs to build for Android. Without it `flutter doctor` says *"Unable to locate Android SDK"* and the phone is never detected. |
+| An Android phone + USB data cable | Some cables only charge. If the phone is never detected, try another cable. |
+
+The first Android build downloads Gradle and several SDK parts automatically (10-15 minutes). Later builds take about a minute.
 
 ## 1. Run the backend (10 minutes)
 
 ```bash
 cd backend
-python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+python3 -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-python -m pytest -q                                      # should print: 6 passed
+python -m pytest -q                                       # should print: 30 passed
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
-Open http://localhost:8000/docs to try every endpoint in the browser.
+Keep this terminal open. Open http://localhost:8000/docs to try every endpoint in the browser.
 
-Data is kept in `roadsense.db` (SQLite). That is fine for the project and for a laptop demo.
+`--host 0.0.0.0` is required: it lets the phone reach the server over Wi-Fi. If the macOS firewall asks, allow incoming
+connections for Python.
+
+Data is kept in `backend/roadsense.db` (SQLite). That is fine for the project and for a laptop demo.
 Free hosts (Render, Railway) wipe local files on restart, so for a hosted demo either use a host with a
 persistent disk or switch `db.py` to Supabase/Neon Postgres later. Do not do this before the app works.
 
-## 2. Create the Flutter app
+## 2. Point the app at your laptop
 
-Flutter only needs the code in `lib/` and `pubspec.yaml`. Create the Android scaffolding, then copy ours over it:
+Find your laptop's Wi-Fi IP address:
 
 ```bash
-flutter create --platforms=android --org com.example roadsense_lite
-# copy app/lib/* into roadsense_lite/lib/  and replace roadsense_lite/pubspec.yaml with app/pubspec.yaml
+ipconfig getifaddr en0        # macOS
+ipconfig                      # Windows: look for "IPv4 Address"
+```
+
+Set it in `roadsense_lite/lib/config.dart`:
+
+```dart
+const String kBaseUrl = 'http://192.168.1.7:8000';    // your laptop's IP
+```
+
+The phone and the laptop must be on the **same Wi-Fi**. This is only the default: if your laptop's IP changes (new
+network, router restart), change it in the app under **Profile → Server**, press **Test**, then **Save**. No rebuild
+is needed.
+
+## 3. Prepare the phone (one-time)
+
+1. **Developer options:** go to Settings → About phone, then tap **Build number** 7 times.
+   (OnePlus: Settings → About device → Version → Build number.)
+2. In Developer options, turn on **USB debugging**. Also set **Default USB configuration → File transfer**
+   and turn on **Stay awake**, so the phone doesn't fall back to "charging only" while you work.
+3. Plug the phone in, unlock it, and tap **Allow** on the *"Allow USB debugging?"* pop-up
+   (tick *Always allow from this computer*).
+4. Check that the laptop sees it:
+   ```bash
+   flutter devices      # your phone should be listed
+   ```
+
+## 4. Build and run the app
+
+```bash
 cd roadsense_lite
 flutter pub get          # if versions complain: flutter pub upgrade
+flutter analyze          # should print: No issues found!
+flutter run              # builds, installs and opens the app on the phone
 ```
 
-Edit `lib/config.dart` -> set `kBaseUrl` to your laptop's Wi-Fi IP, e.g. `http://192.168.1.23:8000`
-(phone and laptop on the same Wi-Fi).
+The Android settings are already done in `roadsense_lite/android/`: permissions (internet, location, foreground service,
+notifications, wake lock) and `usesCleartextTraffic="true"` (needed to call your laptop over http while testing).
 
-### Android settings (required)
+The first launch shows a short introduction (once) and then asks for location. **Profile → Permissions** shows whether
+location, notifications and battery are set up correctly; tap a row to fix it. The same settings in Android:
+- Settings → Apps → RoadSense Lite → **Permissions → Location → Allow all the time**, with **Use precise location** on.
+- Settings → Apps → RoadSense Lite → **Notifications → Allow**. This shows the "RoadSense Lite is recording" notification.
+- Settings → Apps → RoadSense Lite → **Battery → Unrestricted**. Without this, the phone stops background recording.
+- Xiaomi/Vivo/Oppo/Realme/OnePlus may also need **Autostart** turned on.
 
-In `android/app/src/main/AndroidManifest.xml`, inside `<manifest>` (above `<application>`):
+## 5. How to use it (matches the checklist)
 
-```xml
-<uses-permission android:name="android.permission.INTERNET"/>
-<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
-<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
-<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-<uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
-<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-<uses-permission android:name="android.permission.WAKE_LOCK"/>
-```
-and on the `<application ...>` tag add `android:usesCleartextTraffic="true"` (needed to call your laptop over http while testing).
-
-In `android/app/build.gradle(.kts)` set `minSdk = 23`.
-
-Run: plug in the phone (USB debugging on) -> `flutter run`.
-On the phone: Settings -> Apps -> RoadSense Lite -> Battery -> **Unrestricted**, and allow notifications + location.
-(Xiaomi/Vivo/Oppo/Realme also need "Autostart" on.)
-
-## 3. How to use it (matches the checklist)
+The app has five tabs: **Home**, **Record**, **Road Map**, **Routes** and **Profile**. Journey history opens from
+Home (*See all*) or Profile.
 
 | Checklist day | What to do |
 |---|---|
-| 1-4 | Run the app, press Start, move the phone, Stop. Check readings count goes up. |
-| 5-9 | Ride with screen locked. A passenger taps "Small bump" / "Strong impact" right after bumps. Upload. Export: `http://<server>:8000/export/<journey_id>.csv` (journey id = the 8 chars shown in the app; use the full id from `roadsense.db` or `/docs`). |
-| 10-11 | Save 5+ rides to `backend/data/`. Train: `python -m ml.train data/r1.csv data/r2.csv data/r3.csv --test data/r4.csv data/r5.csv`. Use the per-class table in your report. Until `model.joblib` exists the server uses the threshold rule. |
-| 12-13 | Upload 2+ rides over the same road, open the **Road map** tab: cells turn green/yellow/red; one pass = grey. |
-| 14-15 | **Routes** tab: type two places on roads you rode. |
+| 1-4 | Press **Start Journey** on Home or Record. The status shows *Finding GPS…*, then *Recording*, with a live map, speed, distance, readings and bump counts. Move the phone and check that the readings count goes up. **Pause** stops recording without ending the trip. Press **Stop**. |
+| 5-9 | Ride with the screen locked. Bumps are sorted into small / strong automatically. For labelled training data, turn on **Profile → Training mode**: a passenger then taps "Small bump" / "Strong impact" right after bumps. Upload (Record tab, the sheet after Stop, or Profile). Export: open the journey in history and tap **Copy CSV export link**. |
+| 10-11 | Save 5+ rides to `backend/data/`. Train: `python -m ml.train data/r1.csv data/r2.csv data/r3.csv --test data/r4.csv data/r5.csv` (run from `backend/`). Use the per-class table in your report. Until `model.joblib` exists the server uses the automatic rule below. |
+| 12-13 | Upload 2+ rides over the same road, then open the **Road Map** tab. It opens at your current location (purple dot). Road segments turn green/yellow/red; fewer than 2 passes = grey (*Not enough data*, never "poor"). Tap a segment for its quality score, bumps, journey count, last update and confidence. |
+| 14-15 | **Routes** tab: start typing a place (e.g. `VIT`, `Hinjaw`, `Pune Rail`, `Mumbai Airport`) and pick it from the suggestions, for both **From** and **To** (the ⌖ button uses your current location; ⇅ swaps them). Press **Compare routes**: up to 3 routes with distance, travel time, quality score and bumps, tagged **Shortest**, **Fastest**, **Smoothest** and **Recommended**. A route is only called smoothest when it has road data (2+ uploaded trips over it). Recommended = the smoothest route if it is at most 20% slower than the fastest, otherwise the fastest. **View on map** shows it full screen. |
 
-Tune detection without any ML: set `SMALL_PTP` / `STRONG_PTP` (m/s², defaults 2.5 / 6.0) when starting the server, e.g.
-`SMALL_PTP=2 STRONG_PTP=5 uvicorn app.main:app ...`. Pick values from your own labelled rides.
+**Journey ids:** the app shows only the first 8 characters. The CSV link copied from the journey screen has the full
+id. From the laptop you can also list them all with:
 
-## 4. Known limits (say these in your report)
+```bash
+cd backend
+sqlite3 roadsense.db "SELECT DISTINCT journey_id FROM readings;"
+```
+
+**How bumps are sorted (no ML needed).** Every 2 s window gets a *shake* value (peak-to-peak of the acceleration
+strength). A fixed cut-off can't work for every vehicle: a scooter's handlebar shakes more on a smooth road than a car
+does over a speed breaker. So each window is compared with the journey's **normal shake** (the lower quartile of the
+last ~3 minutes of driving, at least 1.0 m/s²): **2.5× normal = small bump, 6× normal = strong impact**. The first
+~20 s of driving only teach the normal shake; bumps from that time are sorted as soon as it is known. The phone
+(`bump_detector.dart`) and the server (`detect.py`) run the same rule, and tests check they give the same events.
+
+Tune it from your own labelled rides with environment variables when starting the server, e.g.
+`SMALL_RATIO=2 STRONG_RATIO=5 FLOOR_MIN=1.0 uvicorn app.main:app ...`. When the rule or its settings change, the server
+analyses all stored journeys again on its first request (by hand: `python -m app.analysis`). `/events` reports each
+bump's `severity` (how many times the normal shake), which helps pick the ratios.
+
+## 6. Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `flutter doctor`: *Unable to locate Android SDK* | Install Android Studio and finish its setup wizard. |
+| Phone not listed in `flutter devices` | Unlock it, set the USB mode to **File transfer**, and accept the *Allow USB debugging* pop-up. Still missing: in Developer options tap **Revoke USB debugging authorisations**, turn USB debugging off and on, then replug. Try another cable or port. |
+| Build fails with only a version number such as `25.0.4.1` | Gradle is too old for your Java version. The project already uses Gradle 9.1 + Android Gradle Plugin 8.13, which work with Android Studio's Java 25. Don't downgrade them. |
+| Record screen stuck on *"Waiting for GPS fix…"* | GPS needs a view of the sky. Go outdoors or near a window. After 20 s the app tells you this too. |
+| Road map shows the wrong city / no blue dot | Tap **My location** and check that location permission is *Allow* with *precise location* on. |
+| Routes: *No places found* | Check the spelling or add the city (`Baner, Pune`). Press the keyboard's search key for a wider search. |
+| Routes: *Cannot reach the RoadSense server* while searching | Place search goes through the backend, so the backend must be running and reachable (same fix as the next row). |
+| Upload fails / map says *Could not load* | Open **Profile → Server** and press **Test**. Check that both devices are on the same Wi-Fi and that the server is running with `--host 0.0.0.0`. Open `http://<laptop-ip>:8000/health` in the phone's browser: it should show `{"ok":true}`. |
+| Journeys show *Unknown area* | Place names are looked up through the backend after the trip. Make sure the server is reachable, then pull down to refresh the history. Very short trips (under about a minute) have no name because their ends are trimmed. |
+| Red errors everywhere in VS Code (`Target of URI doesn't exist: package:flutter/...`) | Run `flutter pub get` inside `roadsense_lite/`. Errors in `app/lib/` can be ignored: that folder is not a full Flutter project. |
+
+## 7. Known limits (say these in your report)
 
 - Grid cells (~28 m) approximate road segments. A parallel road or flyover in the same cell shares a score.
 - A cell needs 2+ separate journeys before it gets a colour; fewer = "Insufficient Data", never "Poor".
-- Bump size depends on speed, phone mount and vehicle. Speed is a model feature; speeds under ~7 km/h are ignored.
-- Nominatim and the public OSRM server are free demo services: 1 request/second, no uptime promise. For the
+- Small / strong is relative to the vehicle's normal shake, so it works across vehicles and phone mounts, but speed
+  still matters: the same speed breaker hits harder at 40 km/h than at 15 km/h. Speeds under ~7 km/h are ignored.
+- On a long, continuously broken road the normal shake rises, so fewer single bumps stand out there.
+- Readings are only stored once GPS has a fix, so the first seconds of a trip (or time indoors) are not recorded.
+- Place search uses free OpenStreetMap services through the backend's `/places` endpoint: **Photon** for suggestions
+  while typing, and **Nominatim** only when the user presses search and Photon found nothing (Nominatim's policy forbids
+  search-as-you-type). The backend caches results for 24 h and spaces out requests (Nominatim max 1/second).
+  Routing uses the public OSRM demo server, which often returns just 1 route. None of these promise uptime: for the
   demo, test your routes the day before.
-- Flutter code untested on real devices at the time of writing; background recording needs testing on your own phones.
+- Background recording with the screen locked needs testing on each phone model. Battery savers can stop it.
+- Map images are the standard OpenStreetMap tiles (no API key, but an internet connection is needed). Their usage
+  policy is meant for light use such as this project; a public launch would need its own tile provider.
+- Bump counts on the phone (Home, Record, history) come from the same rule as the server, run live. After upload the
+  server analyses the journey again without its first and last 30 s (privacy) and possibly with a trained model, so
+  its numbers can differ slightly.
+  The road map always uses the server's numbers.
+
+## API endpoints
+
+| Endpoint | What it does |
+|---|---|
+| `GET /health` | `{"ok": true}` when the server is up. |
+| `POST /upload` | Sensor readings of one journey, in chunks. |
+| `GET /cells?min_lat=…` | Road cells in a map area: condition, bad rate, passes, bumps, confidence and last update. The app turns the bad rate into the 0-100 quality score. |
+| `GET /events?…` | Detected bumps in a map area. |
+| `POST /route-score` | Road condition of a route (list of points). |
+| `GET /export/{journey_id}.csv` | All readings of a journey as CSV. |
+| `GET /journeys/{journey_id}` | Server analysis of one uploaded journey (readings, bumps, cells). |
+| `GET /places?q=…` | Place suggestions (Photon; Nominatim on submit). |
+| `GET /reverse?lat=…&lon=…` | Area name for a point (e.g. "Baner, Pune"), used for journey names. Area level only. |
 
 ## File map
 
-- `backend/app/main.py`: API endpoints. `features.py`: windows + statistics. `detect.py`: threshold rule / model.
-  `cells.py`: grid cells, scoring. `db.py`: SQLite tables. `ml/train.py`: training. `tests/`: automated tests.
-- `app/lib/main.dart`: UI + consent. `recorder.dart`: sensors + GPS + foreground notification.
-  `local_db.dart`: on-phone storage. `uploader.dart`: chunked upload + trip-end trimming.
-  `map_screen.dart`: coloured cells. `route_screen.dart`: route comparison.
+- `backend/app/main.py`: API endpoints. `features.py`: windows + statistics. `detect.py`: small / strong rule
+  (relative to the vehicle's normal shake) or trained model. `analysis.py`: whole-journey analysis after each upload.
+  `cells.py`: grid cells, scoring. `db.py`: SQLite tables. `geocode.py`: place search for `/places` (Photon +
+  Nominatim, cache, rate limits; settings via `PHOTON_URL`, `NOMINATIM_URL`, `GEOCODER_USER_AGENT`, `GEOCODER_COUNTRY`).
+  `ml/train.py`: training. `tests/`: automated tests.
+- `backend/app/geocode.py` also has `reverse_area` for `/reverse` (rounded to ~100 m, cached, area names only).
+- `roadsense_lite/lib/main.dart`: app start (loads settings, theme, splash). `config.dart`: default server address,
+  routing and map tile URLs, recording settings.
+  - `core/`: design system. `theme.dart` (colours, spacing, light and dark theme), `road_quality.dart` (condition
+    colours, labels, quality score), `format.dart` (distances, times, dates).
+  - `services/`: everything that is not UI. `recorder.dart` (sensors + GPS + foreground notification, pause/resume,
+    live distance and bumps), `bump_detector.dart` (on-phone version of the server's small / strong rule),
+    `local_db.dart` (SQLite: readings, journeys, bump events, settings), `journey_store.dart` (journey list and
+    totals), `uploader.dart` (chunked upload + trip-end trimming), `app_settings.dart` (theme, name, server address),
+    `location_helper.dart` (permissions, "where am I"), `places_api.dart` (`/places`, `/reverse`), `route_api.dart`
+    (OSRM routes + `/route-score`, picks shortest/fastest/smoothest/recommended), `road_api.dart` (`/cells`,
+    `/journeys`, `/health`), `device_settings.dart` (notification and battery status from Android).
+  - `screens/`: splash, onboarding, `home_shell.dart` (bottom navigation), home, record, road map, routes, history,
+    journey detail, profile, and about/privacy/help (`info_screens.dart`). `journey_actions.dart` holds the
+    start/stop journey flow shared by Home and Record.
+  - `widgets/`: reusable parts. Buttons, cards, badges, map layers, logo, journey card, route card, road info sheet,
+    place search field, animations.
+  - `test/`: unit and widget tests.
+- `roadsense_lite/android/`: Android project (permissions, Gradle 9.1, Android Gradle Plugin 8.13). `MainActivity.kt`
+  reports notification and battery settings to the app; the launch screen is purple.

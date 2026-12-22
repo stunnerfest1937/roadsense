@@ -1,16 +1,48 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
-import 'config.dart';
+import '../config.dart';
+import 'app_settings.dart';
+import 'journey_store.dart';
 import 'local_db.dart';
+import 'road_api.dart';
 
 /// Uploads finished journeys in chunks. Safe to press twice or retry:
 /// each chunk has a batch_id the server remembers.
 class Uploader {
-  /// Returns a short human-readable result.
-  static Future<String> uploadAll() async {
+  static Future<String>? _running;
+
+  /// Returns a short human-readable result. Never throws for network problems.
+  /// A second call while an upload runs shares the first one.
+  static Future<String> uploadAll() => _running ??= _guarded().whenComplete(() => _running = null);
+
+  static Future<String> _guarded() async {
+    try {
+      final result = await _uploadAll();
+      return result;
+    } on SocketException {
+      return 'Server not reachable. Check Wi-Fi and the server address in Profile.';
+    } on TimeoutException {
+      return 'Upload timed out. It will continue next time.';
+    } on http.ClientException {
+      return 'Server not reachable. Check Wi-Fi and the server address in Profile.';
+    } finally {
+      await JourneyStore.instance.refresh();
+    }
+  }
+
+  static Future<String> _uploadAll() async {
     final db = await LocalDb.instance.db;
+    final pending = await db.query('readings', columns: ['t'], where: 'uploaded=0', limit: 1);
+    if (pending.isEmpty) return 'Nothing new to upload.';
+    // fail in seconds, not after the 60 s upload timeout, when the address is wrong
+    if (!await RoadApi().health()) {
+      return 'Server not reachable at ${AppSettings.instance.baseUrl}. '
+          'Check Wi-Fi and the server address in Profile.';
+    }
     final journeys = await db.query('journeys',
         where: 'ended IS NOT NULL', orderBy: 'started');
     var sent = 0;
@@ -21,6 +53,7 @@ class Uploader {
       final ended = j['ended'] as int;
       final trimFrom = started + kTrimSeconds * 1000;
       final trimTo = ended - kTrimSeconds * 1000;
+      var chunks = 0;
 
       while (true) {
         final rows = await db.query('readings',
@@ -45,7 +78,7 @@ class Uploader {
 
         if (keep.isNotEmpty) {
           final res = await http
-              .post(Uri.parse('$kBaseUrl/upload'),
+              .post(Uri.parse('${AppSettings.instance.baseUrl}/upload'),
                   headers: {'Content-Type': 'application/json'},
                   body: jsonEncode({
                     'batch_id': '$id-$t0',
@@ -64,8 +97,13 @@ class Uploader {
         await db.update('readings', {'uploaded': 1},
             where: 'journey_id=? AND t BETWEEN ? AND ?',
             whereArgs: [id, t0, t1]);
+        chunks++;
+      }
+      if (chunks > 0) {
+        await LocalDb.instance.updateJourney(id, {'uploaded_at': DateTime.now().millisecondsSinceEpoch});
       }
     }
+    if (sent > 0) await AppSettings.instance.markUploaded(DateTime.now());
     return sent == 0 ? 'Nothing new to upload.' : 'Uploaded $sent readings.';
   }
 }

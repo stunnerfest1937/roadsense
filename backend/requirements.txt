@@ -2,9 +2,9 @@ fastapi
 uvicorn[standard]
 numpy
 pydantic
+httpx                # place search (geocoding)
 # only for training/tests:
 scikit-learn
 pandas
 joblib
-httpx
 pytest

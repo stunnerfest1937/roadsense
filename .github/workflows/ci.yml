@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
-        with: { channel: stable }
+        with: { channel: stable, flutter-version: "3.35.x" }
       - run: flutter pub get
         working-directory: roadsense_lite
       - run: flutter analyze
@@ -30,7 +30,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
       - uses: subosito/flutter-action@v2
-        with: { channel: stable }
+        with: { channel: stable, flutter-version: "3.35.x" }
       - run: flutter pub get
         working-directory: roadsense_lite
       - run: flutter build apk --release

@@ -4,7 +4,7 @@
 backend/         FastAPI server: upload, bump detection, grid cells, route scoring, CSV export, training script
 roadsense_lite/  Flutter Android app (ready to run): home dashboard, record, background tracking, SQLite, upload,
                  road map, route comparison, journey history, profile & settings
-app/             Original copy of the Flutter source only (lib/ + pubspec.yaml). Not a runnable project; edit roadsense_lite/ instead.
+docs/            PROJECT_OVERVIEW.md: problem, aim, architecture, roadmap and limitations (for the report and viva)
 ```
 
 Status:
@@ -140,7 +140,7 @@ bump's `severity` (how many times the normal shake), which helps pick the ratios
 | Routes: *Cannot reach the RoadSense server* while searching | Place search goes through the backend, so the backend must be running and reachable (same fix as the next row). |
 | Upload fails / map says *Could not load* | Open **Profile → Server** and press **Test**. Check that both devices are on the same Wi-Fi and that the server is running with `--host 0.0.0.0`. Open `http://<laptop-ip>:8000/health` in the phone's browser: it should show `{"ok":true}`. |
 | Journeys show *Unknown area* | Place names are looked up through the backend after the trip. Make sure the server is reachable, then pull down to refresh the history. Very short trips (under about a minute) have no name because their ends are trimmed. |
-| Red errors everywhere in VS Code (`Target of URI doesn't exist: package:flutter/...`) | Run `flutter pub get` inside `roadsense_lite/`. Errors in `app/lib/` can be ignored: that folder is not a full Flutter project. |
+| Red errors everywhere in VS Code (`Target of URI doesn't exist: package:flutter/...`) | Run `flutter pub get` inside `roadsense_lite/`. |
 
 ## 7. Known limits (say these in your report)
 

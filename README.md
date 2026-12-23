@@ -217,3 +217,10 @@ bump's `severity` (how many times the normal shake), which helps pick the ratios
   Render with a 1 GB disk mounted at `/data` (the database lives there via `DB_PATH`). Put the hosted URL in
   the app under **Profile -> Server**. A persistent disk needs a paid instance; the free tier resets the database.
   A trained `model.joblib` is not included in the image; the server then uses the vehicle-relative rule.
+
+## Install without USB (APK)
+
+Every push builds an installable app in GitHub Actions. Open the repository -> **Actions** -> the latest run ->
+**Artifacts** -> download `roadsense-lite-apk` (a zip containing `app-release.apk`). Send the APK to the phone
+(Drive, WhatsApp, email), open it, and allow "Install unknown apps" when Android asks. Then set the server address
+in **Profile -> Server**. The APK is signed with a debug key: fine for your project, not for the Play Store.

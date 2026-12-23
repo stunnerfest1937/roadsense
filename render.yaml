@@ -1,0 +1,13 @@
+# Render.com blueprint: one web service with a persistent disk for the SQLite file.
+# (A persistent disk needs a paid instance; on the free tier the database resets on restart.)
+services:
+  - type: web
+    name: roadsense-api
+    runtime: docker
+    dockerfilePath: backend/Dockerfile
+    dockerContext: backend
+    healthCheckPath: /health
+    disk:
+      name: roadsense-data
+      mountPath: /data
+      sizeGB: 1

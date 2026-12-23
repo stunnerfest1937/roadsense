@@ -5,6 +5,8 @@ backend/         FastAPI server: upload, bump detection, grid cells, route scori
 roadsense_lite/  Flutter Android app (ready to run): home dashboard, record, background tracking, SQLite, upload,
                  road map, route comparison, journey history, profile & settings
 docs/            PROJECT_OVERVIEW.md: problem, aim, architecture, roadmap and limitations (for the report and viva)
+                 DATA_COLLECTION.md: how to collect and label real drives and validate the model
+render.yaml      one-click hosting blueprint (Docker, persistent disk) so the phone does not need your laptop
 ```
 
 Status:
@@ -204,3 +206,13 @@ bump's `severity` (how many times the normal shake), which helps pick the ratios
   - `test/`: unit and widget tests.
 - `roadsense_lite/android/`: Android project (permissions, Gradle 9.1, Android Gradle Plugin 8.13). `MainActivity.kt`
   reports notification and battery settings to the app; the launch screen is purple.
+
+
+## Extra endpoints and hosting
+
+- `GET /stats`: totals (journeys, readings, events, rated road cells, last upload) for a demo slide.
+- `DELETE /journeys/{journey_id}`: removes one journey and its effect on road scores (privacy / "delete my data").
+- **Hosting:** `backend/Dockerfile` builds a small server image (no scikit-learn). `render.yaml` deploys it on
+  Render with a 1 GB disk mounted at `/data` (the database lives there via `DB_PATH`). Put the hosted URL in
+  the app under **Profile -> Server**. A persistent disk needs a paid instance; the free tier resets the database.
+  A trained `model.joblib` is not included in the image; the server then uses the vehicle-relative rule.

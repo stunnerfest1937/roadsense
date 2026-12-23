@@ -235,3 +235,36 @@ def journey_summary(journey_id: str):
             "small_bumps": counts.get("small_bump", 0),
             "strong_impacts": counts.get("strong_impact", 0),
             "cells": cells}
+
+
+@app.delete("/journeys/{journey_id}")
+def delete_journey(journey_id: str):
+    """Privacy: remove everything the server stored for one journey, including its
+    contribution to road scores. The journey id is a random id only the phone knows."""
+    db = connect()
+    n = db.execute("SELECT COUNT(*) FROM readings WHERE journey_id=?", (journey_id,)).fetchone()[0]
+    if n == 0:
+        raise HTTPException(404, "journey not uploaded")
+    for table in ("readings", "marks", "events", "journey_cells", "journey_times"):
+        db.execute(f"DELETE FROM {table} WHERE journey_id=?", (journey_id,))
+    db.commit()
+    return {"deleted": journey_id, "readings": n}
+
+
+@app.get("/stats")
+def stats():
+    """Totals for a demo or report: how much data the system has collected."""
+    db = connect()
+    one = lambda sql: db.execute(sql).fetchone()[0]
+    rated = one("SELECT COUNT(*) FROM (SELECT cell FROM journey_cells GROUP BY cell "
+                f"HAVING COUNT(DISTINCT journey_id) >= {C.MIN_PASSES})")
+    return {
+        "journeys": one("SELECT COUNT(DISTINCT journey_id) FROM readings"),
+        "readings": one("SELECT COUNT(*) FROM readings"),
+        "events": one("SELECT COUNT(*) FROM events"),
+        "strong_impacts": one("SELECT COUNT(*) FROM events WHERE label='strong_impact'"),
+        "small_bumps": one("SELECT COUNT(*) FROM events WHERE label='small_bump'"),
+        "cells_seen": one("SELECT COUNT(DISTINCT cell) FROM journey_cells"),
+        "cells_rated": rated,
+        "last_upload": one("SELECT MAX(last_t) FROM journey_times"),
+    }

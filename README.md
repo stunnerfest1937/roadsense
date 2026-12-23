@@ -212,6 +212,7 @@ bump's `severity` (how many times the normal shake), which helps pick the ratios
 
 - `GET /stats`: totals (journeys, readings, events, rated road cells, last upload) for a demo slide.
 - `DELETE /journeys/{journey_id}`: removes one journey and its effect on road scores (privacy / "delete my data").
+  In the app: open a journey, then **Delete from server**. **Profile -> Data & sync -> Community totals** shows `/stats`.
 - **Hosting:** `backend/Dockerfile` builds a small server image (no scikit-learn). `render.yaml` deploys it on
   Render with a 1 GB disk mounted at `/data` (the database lives there via `DB_PATH`). Put the hosted URL in
   the app under **Profile -> Server**. A persistent disk needs a paid instance; the free tier resets the database.

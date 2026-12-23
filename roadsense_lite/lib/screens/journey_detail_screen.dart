@@ -248,6 +248,30 @@ class _JourneyDetailScreenState extends State<JourneyDetailScreen> {
     });
   }
 
+  Future<void> _deleteFromServer() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Delete from server?'),
+        content: const Text('This removes the journey\'s readings and bumps from the server and from the road '
+            'scores. It stays on this phone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(c).pop(false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.of(c).pop(true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await RoadApi().deleteJourney(widget.journey.id);
+      if (!mounted) return;
+      setState(() => _server = null);
+      showAppSnack(context, 'Journey deleted from the server');
+    } catch (e) {
+      if (mounted) showAppSnack(context, '$e', error: true);
+    }
+  }
+
   Widget _serverCard(BuildContext context, JourneySummary j) {
     final Widget body;
     if (j.sync == SyncState.pending) {
@@ -277,6 +301,12 @@ class _JourneyDetailScreenState extends State<JourneyDetailScreen> {
         InfoRow(icon: Icons.grid_on_rounded, label: 'Road segments covered', value: '${s.cells}'),
         if (j.uploadedAt != null)
           InfoRow(icon: Icons.cloud_done_outlined, label: 'Uploaded', value: timeAgo(j.uploadedAt!), color: AppColors.success),
+        const SizedBox(height: AppSpace.sm),
+        OutlinedButton.icon(
+          onPressed: _deleteFromServer,
+          icon: const Icon(Icons.delete_outline_rounded),
+          label: const Text('Delete from server'),
+        ),
       ]);
     }
     return AppCard(

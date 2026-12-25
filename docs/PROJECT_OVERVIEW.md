@@ -123,7 +123,7 @@ Background collection will be user-controlled and will use the required Android 
 | Backend API | Python FastAPI |
 | Machine learning | Python, Scikit-learn |
 | Data processing | NumPy, Pandas |
-| Central database | SQLite for the prototype (`backend/roadsense.db`); PostgreSQL with PostGIS is the planned upgrade |
+| Central database | SQLite for the prototype (`backend/roadsense.db`); PostgreSQL when `DATABASE_URL` is set; PostGIS is the planned upgrade |
 | Maps and routing | Google Maps Platform or MapLibre with a routing provider |
 
 ### Database Architecture
@@ -132,7 +132,8 @@ The proposed architecture distinguishes between local and central data storage:
 
 - **SQLite (phone):** local storage on the Android device that buffers journeys when there is no internet.
 - **SQLite (server, current):** the backend stores readings, events, journey cells and batches in `backend/roadsense.db`. This is enough for a laptop demo.
-- **PostgreSQL with PostGIS (planned):** for a hosted, multi-user deployment, with spatial indexes and true road-segment matching.
+- **PostgreSQL (server, hosted):** used instead of the SQLite file when `DATABASE_URL` is set, so a hosted server keeps its data across restarts (`backend/app/db.py`).
+- **PostGIS (planned):** a PostgreSQL extension for spatial indexes and true road-segment matching.
 
 The Android application will upload stored observations to the backend in batches when connectivity is available.
 

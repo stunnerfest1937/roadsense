@@ -1,7 +1,14 @@
-// Change this to your deployed backend URL (e.g. https://roadsense-xyz.onrender.com).
-// Testing on a real phone against your laptop: use your laptop's Wi-Fi IP,
-// e.g. http://192.168.1.7:8000  (phone and laptop on the same Wi-Fi).
-const String kBaseUrl = 'http://192.168.1.7:8000';
+import 'package:flutter/foundation.dart' show kReleaseMode;
+
+// Backend address. Release builds (flutter run --release, flutter build apk,
+// the APK from GitHub Actions) use the deployed backend on Vercel. Debug builds
+// (flutter run) use your laptop: its Wi-Fi IP, phone and laptop on the same Wi-Fi.
+// Either can be overridden when building: --dart-define=API_BASE_URL=https://...
+// An address saved in the app under Profile -> Server still wins over this default.
+const String kProdBaseUrl = 'https://roadsense-436z.vercel.app';
+const String kDevBaseUrl = 'http://192.168.1.7:8000';
+const String kBaseUrl = String.fromEnvironment('API_BASE_URL',
+    defaultValue: kReleaseMode ? kProdBaseUrl : kDevBaseUrl);
 
 // Accelerometer sampling: 50 Hz is plenty for road bumps.
 const int kSamplePeriodMs = 20;

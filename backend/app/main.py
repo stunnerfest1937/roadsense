@@ -19,12 +19,12 @@ _checked_dbs = set()
 
 
 def connect():
-    """Database connection; the first time per database file, journeys stored
+    """Database connection; the first time per database, journeys stored
     with an older bump-detection rule are analysed again."""
     db = _connect()
-    if D.DB_PATH not in _checked_dbs:
+    if D.target() not in _checked_dbs:
         reanalyse_if_rule_changed(db)
-        _checked_dbs.add(D.DB_PATH)
+        _checked_dbs.add(D.target())
     return db
 
 
@@ -85,10 +85,13 @@ def upload(body: Upload):
     events = analyse_journey(db, body.journey_id)
 
     if rs:
+        # widen the journey's time span (SQLite's MIN(a, b) does not exist in PostgreSQL)
+        first, last = rs[0].t, rs[-1].t
+        db.execute("INSERT OR IGNORE INTO journey_times VALUES (?,?,?)", (body.journey_id, first, last))
         db.execute(
-            "INSERT INTO journey_times VALUES (?,?,?) ON CONFLICT(journey_id) DO UPDATE SET "
-            "first_t=MIN(first_t, excluded.first_t), last_t=MAX(last_t, excluded.last_t)",
-            (body.journey_id, rs[0].t, rs[-1].t))
+            "UPDATE journey_times SET first_t = CASE WHEN ? < first_t THEN ? ELSE first_t END, "
+            "last_t = CASE WHEN ? > last_t THEN ? ELSE last_t END WHERE journey_id=?",
+            (first, first, last, last, body.journey_id))
     db.execute("INSERT INTO batches VALUES (?)", (body.batch_id,))
     db.commit()
     return {"status": "ok", "events": len(events), "cells": len(visited)}
@@ -257,7 +260,7 @@ def stats():
     db = connect()
     one = lambda sql: db.execute(sql).fetchone()[0]
     rated = one("SELECT COUNT(*) FROM (SELECT cell FROM journey_cells GROUP BY cell "
-                f"HAVING COUNT(DISTINCT journey_id) >= {C.MIN_PASSES})")
+                f"HAVING COUNT(DISTINCT journey_id) >= {C.MIN_PASSES}) AS rated_cells")
     return {
         "journeys": one("SELECT COUNT(DISTINCT journey_id) FROM readings"),
         "readings": one("SELECT COUNT(*) FROM readings"),

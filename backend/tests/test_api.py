@@ -117,3 +117,25 @@ def test_stored_journeys_are_analysed_again_when_the_rule_changes(client):
     M._checked_dbs.clear()                               # = server restarted
     s = client.get("/journeys/j").json()
     assert s["strong_impacts"] == 1
+
+
+def test_stats_and_delete_journey(client):
+    empty = client.get("/stats").json()
+    assert empty["journeys"] == 0 and empty["readings"] == 0
+
+    client.post("/upload", json={"batch_id": "a", "journey_id": "j1", "readings": ride(spike_at=30, seed=1)})
+    client.post("/upload", json={"batch_id": "b", "journey_id": "j2", "readings": ride(spike_at=30, seed=2)})
+    s = client.get("/stats").json()
+    assert s["journeys"] == 2 and s["strong_impacts"] >= 2
+    assert s["cells_rated"] > 0 and s["last_upload"] is not None
+
+    r = client.delete("/journeys/j1").json()
+    assert r["deleted"] == "j1" and r["readings"] > 0
+    assert client.get("/journeys/j1").status_code == 404
+    assert client.delete("/journeys/j1").status_code == 404
+    after = client.get("/stats").json()
+    assert after["journeys"] == 1
+    # one journey left: every road cell is back to "insufficient"
+    box = dict(min_lat=12.8, min_lon=77.5, max_lat=13.1, max_lon=77.7)
+    assert all(c["condition"] == "insufficient" for c in client.get("/cells", params=box).json())
+    assert after["cells_rated"] == 0

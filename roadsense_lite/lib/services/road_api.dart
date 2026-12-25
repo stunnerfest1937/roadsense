@@ -59,6 +59,40 @@ class ServerJourney {
   const ServerJourney(this.readings, this.smallBumps, this.strongImpacts, this.cells);
 }
 
+/// Totals for the whole system from GET /stats.
+class ServerStats {
+  final int journeys, readings, events, strongImpacts, smallBumps, cellsSeen, cellsRated;
+  final DateTime? lastUpload;
+
+  const ServerStats({
+    required this.journeys,
+    required this.readings,
+    required this.events,
+    required this.strongImpacts,
+    required this.smallBumps,
+    required this.cellsSeen,
+    required this.cellsRated,
+    required this.lastUpload,
+  });
+
+  factory ServerStats.fromJson(Map<String, dynamic> j) {
+    int n(String k) => ((j[k] as num?) ?? 0).toInt();
+    final last = j['last_upload'] as num?;
+    return ServerStats(
+      journeys: n('journeys'),
+      readings: n('readings'),
+      events: n('events'),
+      strongImpacts: n('strong_impacts'),
+      smallBumps: n('small_bumps'),
+      cellsSeen: n('cells_seen'),
+      cellsRated: n('cells_rated'),
+      lastUpload: last == null ? null : DateTime.fromMillisecondsSinceEpoch(last.toInt()),
+    );
+  }
+
+  int get bumps => smallBumps + strongImpacts;
+}
+
 class RoadApiException implements Exception {
   final String message;
   const RoadApiException(this.message);
@@ -94,6 +128,26 @@ class RoadApi {
     } on _NotFound {
       return null;
     }
+  }
+
+  /// Totals of everything the server has collected.
+  Future<ServerStats> stats() async =>
+      ServerStats.fromJson(jsonDecode(await _get(Uri.parse('$_base/stats'))) as Map<String, dynamic>);
+
+  /// Removes a journey and its effect on road scores from the server.
+  /// Returns false when the server had no such journey.
+  Future<bool> deleteJourney(String id) async {
+    final http.Response res;
+    try {
+      res = await _client.delete(Uri.parse('$_base/journeys/$id')).timeout(const Duration(seconds: 20));
+    } on TimeoutException {
+      throw const RoadApiException('The RoadSense server did not answer in time.');
+    } catch (_) {
+      throw const RoadApiException('Cannot reach the RoadSense server. Check Wi-Fi and the server address.');
+    }
+    if (res.statusCode == 404) return false;
+    if (res.statusCode != 200) throw RoadApiException('Server error (HTTP ${res.statusCode}).');
+    return true;
   }
 
   /// True when a RoadSense server answers at [baseUrl] (default: the saved one).

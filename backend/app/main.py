@@ -19,12 +19,12 @@ _checked_dbs = set()
 
 
 def connect():
-    """Database connection; the first time per database file, journeys stored
+    """Database connection; the first time per database, journeys stored
     with an older bump-detection rule are analysed again."""
     db = _connect()
-    if D.DB_PATH not in _checked_dbs:
+    if D.target() not in _checked_dbs:
         reanalyse_if_rule_changed(db)
-        _checked_dbs.add(D.DB_PATH)
+        _checked_dbs.add(D.target())
     return db
 
 
@@ -85,10 +85,13 @@ def upload(body: Upload):
     events = analyse_journey(db, body.journey_id)
 
     if rs:
+        # widen the journey's time span (SQLite's MIN(a, b) does not exist in PostgreSQL)
+        first, last = rs[0].t, rs[-1].t
+        db.execute("INSERT OR IGNORE INTO journey_times VALUES (?,?,?)", (body.journey_id, first, last))
         db.execute(
-            "INSERT INTO journey_times VALUES (?,?,?) ON CONFLICT(journey_id) DO UPDATE SET "
-            "first_t=MIN(first_t, excluded.first_t), last_t=MAX(last_t, excluded.last_t)",
-            (body.journey_id, rs[0].t, rs[-1].t))
+            "UPDATE journey_times SET first_t = CASE WHEN ? < first_t THEN ? ELSE first_t END, "
+            "last_t = CASE WHEN ? > last_t THEN ? ELSE last_t END WHERE journey_id=?",
+            (first, first, last, last, body.journey_id))
     db.execute("INSERT INTO batches VALUES (?)", (body.batch_id,))
     db.commit()
     return {"status": "ok", "events": len(events), "cells": len(visited)}
@@ -235,3 +238,36 @@ def journey_summary(journey_id: str):
             "small_bumps": counts.get("small_bump", 0),
             "strong_impacts": counts.get("strong_impact", 0),
             "cells": cells}
+
+
+@app.delete("/journeys/{journey_id}")
+def delete_journey(journey_id: str):
+    """Privacy: remove everything the server stored for one journey, including its
+    contribution to road scores. The journey id is a random id only the phone knows."""
+    db = connect()
+    n = db.execute("SELECT COUNT(*) FROM readings WHERE journey_id=?", (journey_id,)).fetchone()[0]
+    if n == 0:
+        raise HTTPException(404, "journey not uploaded")
+    for table in ("readings", "marks", "events", "journey_cells", "journey_times"):
+        db.execute(f"DELETE FROM {table} WHERE journey_id=?", (journey_id,))
+    db.commit()
+    return {"deleted": journey_id, "readings": n}
+
+
+@app.get("/stats")
+def stats():
+    """Totals for a demo or report: how much data the system has collected."""
+    db = connect()
+    one = lambda sql: db.execute(sql).fetchone()[0]
+    rated = one("SELECT COUNT(*) FROM (SELECT cell FROM journey_cells GROUP BY cell "
+                f"HAVING COUNT(DISTINCT journey_id) >= {C.MIN_PASSES}) AS rated_cells")
+    return {
+        "journeys": one("SELECT COUNT(DISTINCT journey_id) FROM readings"),
+        "readings": one("SELECT COUNT(*) FROM readings"),
+        "events": one("SELECT COUNT(*) FROM events"),
+        "strong_impacts": one("SELECT COUNT(*) FROM events WHERE label='strong_impact'"),
+        "small_bumps": one("SELECT COUNT(*) FROM events WHERE label='small_bump'"),
+        "cells_seen": one("SELECT COUNT(DISTINCT cell) FROM journey_cells"),
+        "cells_rated": rated,
+        "last_upload": one("SELECT MAX(last_t) FROM journey_times"),
+    }

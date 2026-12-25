@@ -3,6 +3,7 @@ uvicorn[standard]
 numpy
 pydantic
 httpx                # place search (geocoding)
+psycopg[binary]      # PostgreSQL, used when DATABASE_URL is set
 # only for training/tests:
 scikit-learn
 pandas

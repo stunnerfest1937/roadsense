@@ -4,7 +4,9 @@
 backend/         FastAPI server: upload, bump detection, grid cells, route scoring, CSV export, training script
 roadsense_lite/  Flutter Android app (ready to run): home dashboard, record, background tracking, SQLite, upload,
                  road map, route comparison, journey history, profile & settings
-app/             Original copy of the Flutter source only (lib/ + pubspec.yaml). Not a runnable project; edit roadsense_lite/ instead.
+docs/            PROJECT_OVERVIEW.md: problem, aim, architecture, roadmap and limitations (for the report and viva)
+                 DATA_COLLECTION.md: how to collect and label real drives and validate the model
+render.yaml      one-click hosting blueprint (Docker, persistent disk) so the phone does not need your laptop
 ```
 
 Status:
@@ -31,7 +33,7 @@ The first Android build downloads Gradle and several SDK parts automatically (10
 cd backend
 python3 -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-python -m pytest -q                                       # should print: 30 passed
+python -m pytest -q                                       # should print: 31 passed
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 Keep this terminal open. Open http://localhost:8000/docs to try every endpoint in the browser.
@@ -41,7 +43,23 @@ connections for Python.
 
 Data is kept in `backend/roadsense.db` (SQLite). That is fine for the project and for a laptop demo.
 Free hosts (Render, Railway) wipe local files on restart, so for a hosted demo either use a host with a
-persistent disk or switch `db.py` to Supabase/Neon Postgres later. Do not do this before the app works.
+persistent disk or use PostgreSQL (below).
+
+### Use PostgreSQL instead of SQLite (optional)
+
+Set `DATABASE_URL` before starting the server; without it the server uses the SQLite file as before.
+
+```bash
+# 1. In PostgreSQL, once:  CREATE DATABASE roadsense;   (the server creates the tables itself)
+export DATABASE_URL='postgresql://user:password@127.0.0.1:5432/roadsense'
+# hosted PostgreSQL (Neon, Supabase, Render, ...): paste the connection string it gives you,
+# which usually ends in ?sslmode=require
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload   # prints: Database: PostgreSQL 'roadsense' on ...
+python -m app.copy_to_postgres   # optional, once: copies roadsense.db into PostgreSQL
+```
+Special characters in the password must be URL-encoded (`@` → `%40`, `:` → `%3A`, `/` → `%2F`).
+To run the tests on PostgreSQL, give them an empty throwaway database (its tables are dropped before every test):
+`TEST_DATABASE_URL='postgresql://user:password@127.0.0.1:5432/roadsense_test' python -m pytest -q`.
 
 ## 2. Point the app at your laptop
 
@@ -55,10 +73,15 @@ ipconfig                      # Windows: look for "IPv4 Address"
 Set it in `roadsense_lite/lib/config.dart`:
 
 ```dart
-const String kBaseUrl = 'http://192.168.1.7:8000';    // your laptop's IP
+const String kDevBaseUrl = 'http://192.168.1.7:8000';            // your laptop's IP: debug builds (flutter run)
+const String kProdBaseUrl = 'https://roadsense-436z.vercel.app'; // deployed backend: release builds
 ```
 
-The phone and the laptop must be on the **same Wi-Fi**. This is only the default: if your laptop's IP changes (new
+`flutter run` uses `kDevBaseUrl`; `flutter run --release`, `flutter build apk` and the APK from GitHub Actions use
+`kProdBaseUrl`. To build against another server without editing the file, add
+`--dart-define=API_BASE_URL=https://...` to the command.
+
+For debug builds, the phone and the laptop must be on the **same Wi-Fi**. This is only the default: if your laptop's IP changes (new
 network, router restart), change it in the app under **Profile → Server**, press **Test**, then **Save**. No rebuild
 is needed.
 
@@ -140,7 +163,7 @@ bump's `severity` (how many times the normal shake), which helps pick the ratios
 | Routes: *Cannot reach the RoadSense server* while searching | Place search goes through the backend, so the backend must be running and reachable (same fix as the next row). |
 | Upload fails / map says *Could not load* | Open **Profile → Server** and press **Test**. Check that both devices are on the same Wi-Fi and that the server is running with `--host 0.0.0.0`. Open `http://<laptop-ip>:8000/health` in the phone's browser: it should show `{"ok":true}`. |
 | Journeys show *Unknown area* | Place names are looked up through the backend after the trip. Make sure the server is reachable, then pull down to refresh the history. Very short trips (under about a minute) have no name because their ends are trimmed. |
-| Red errors everywhere in VS Code (`Target of URI doesn't exist: package:flutter/...`) | Run `flutter pub get` inside `roadsense_lite/`. Errors in `app/lib/` can be ignored: that folder is not a full Flutter project. |
+| Red errors everywhere in VS Code (`Target of URI doesn't exist: package:flutter/...`) | Run `flutter pub get` inside `roadsense_lite/`. |
 
 ## 7. Known limits (say these in your report)
 
@@ -204,3 +227,24 @@ bump's `severity` (how many times the normal shake), which helps pick the ratios
   - `test/`: unit and widget tests.
 - `roadsense_lite/android/`: Android project (permissions, Gradle 9.1, Android Gradle Plugin 8.13). `MainActivity.kt`
   reports notification and battery settings to the app; the launch screen is purple.
+
+
+## Extra endpoints and hosting
+
+- `GET /stats`: totals (journeys, readings, events, rated road cells, last upload) for a demo slide.
+- `DELETE /journeys/{journey_id}`: removes one journey and its effect on road scores (privacy / "delete my data").
+  In the app: open a journey, then **Delete from server**. **Profile -> Data & sync -> Community totals** shows `/stats`.
+- **Hosting:** `backend/Dockerfile` builds a small server image (no scikit-learn). `render.yaml` deploys it on
+  Render with a 1 GB disk mounted at `/data` (the database lives there via `DB_PATH`). Put the hosted URL in
+  the app under **Profile -> Server**. A persistent disk needs a paid instance; the free tier resets the database.
+  With a PostgreSQL database instead (set `DATABASE_URL` in Render's **Environment** tab), the disk is not needed:
+  remove the `disk:` lines from `render.yaml` and the free tier keeps your data. On Vercel, which keeps no files
+  between requests, `DATABASE_URL` is required (project **Settings -> Environment Variables**).
+  A trained `model.joblib` is not included in the image; the server then uses the vehicle-relative rule.
+
+## Install without USB (APK)
+
+Every push builds an installable app in GitHub Actions. Open the repository -> **Actions** -> the latest run ->
+**Artifacts** -> download `roadsense-lite-apk` (a zip containing `app-release.apk`). Send the APK to the phone
+(Drive, WhatsApp, email), open it, and allow "Install unknown apps" when Android asks. Then set the server address
+in **Profile -> Server**. The APK is signed with a debug key: fine for your project, not for the Play Store.

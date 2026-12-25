@@ -123,19 +123,21 @@ Background collection will be user-controlled and will use the required Android 
 | Backend API | Python FastAPI |
 | Machine learning | Python, Scikit-learn |
 | Data processing | NumPy, Pandas |
-| Central database | MySQL 8 |
+| Central database | SQLite for the prototype (`backend/roadsense.db`); PostgreSQL when `DATABASE_URL` is set; PostGIS is the planned upgrade |
 | Maps and routing | Google Maps Platform or MapLibre with a routing provider |
 
 ### Database Architecture
 
 The proposed architecture distinguishes between local and central data storage:
 
-- **SQLite:** Optional local storage on the Android device for buffering journey observations when internet connectivity is unavailable.
-- **MySQL 8:** Central backend database for storing users, journeys, GPS observations and road-condition records.
+- **SQLite (phone):** local storage on the Android device that buffers journeys when there is no internet.
+- **SQLite (server, current):** the backend stores readings, events, journey cells and batches in `backend/roadsense.db`. This is enough for a laptop demo.
+- **PostgreSQL (server, hosted):** used instead of the SQLite file when `DATABASE_URL` is set, so a hosted server keeps its data across restarts (`backend/app/db.py`).
+- **PostGIS (planned):** a PostgreSQL extension for spatial indexes and true road-segment matching.
 
 The Android application will upload stored observations to the backend in batches when connectivity is available.
 
-MySQL spatial data types and spatial indexes can be evaluated for geographical queries and road-segment mapping.
+Road mapping currently uses a ~28 m grid of cells (`backend/app/cells.py`) as a simple stand-in for full map-matching; PostGIS would replace this.
 
 ## 8. Proposed System Architecture
 
@@ -167,8 +169,8 @@ MySQL spatial data types and spatial indexes can be evaluated for geographical q
                   BACKEND
                      |
                      v
-                MYSQL 8
-              DATABASE
+               DATABASE
+       (SQLite now, PostGIS later)
                      |
           Road Segment Aggregation
                      |

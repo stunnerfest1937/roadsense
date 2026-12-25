@@ -31,6 +31,7 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
   bool? _notifications;
   bool? _battery;
   bool? _serverOk;
+  ServerStats? _stats;
   bool _uploading = false;
 
   @override
@@ -59,6 +60,7 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
       DeviceSettings.notificationsEnabled(),
       DeviceSettings.batteryUnrestricted(),
       RoadApi().health(),
+      RoadApi().stats().then<Object?>((v) => v, onError: (_) => null),
     ]);
     if (!mounted) return;
     setState(() {
@@ -67,6 +69,7 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
       _notifications = results[2] as bool?;
       _battery = results[3] as bool?;
       _serverOk = results[4] as bool?;
+      _stats = results[5] as ServerStats?;
     });
   }
 
@@ -172,6 +175,7 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
                               ? const Icon(Icons.check_circle, color: AppColors.success)
                               : TextButton(onPressed: _upload, child: const Text('Upload')),
                     ),
+                    _tile(Icons.groups_outlined, AppColors.accent, 'Community totals', _statsLabel(), null),
                     _tile(Icons.schedule_rounded, AppColors.noData, 'Last upload',
                         s.lastUploadAt == null ? 'Never' : timeAgo(s.lastUploadAt!), null),
                   ]),
@@ -191,6 +195,13 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
           },
         ),
       );
+
+  String _statsLabel() {
+    final st = _stats;
+    if (st == null) return 'Unavailable while the server is offline';
+    return '${plural(st.journeys, 'journey')} · ${plural(st.bumps, 'bump')} · '
+        '${plural(st.cellsRated, 'rated road segment')}';
+  }
 
   Widget _profileCard(BuildContext context, AppSettings s, JourneyStore store) {
     final name = s.displayName;

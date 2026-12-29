@@ -95,6 +95,7 @@ class SyncPill extends StatelessWidget {
         SyncState.uploaded => const StatusPill(label: 'Uploaded', color: AppColors.success, icon: Icons.cloud_done_outlined),
         SyncState.pending => const StatusPill(label: 'Not uploaded', color: AppColors.warning, icon: Icons.cloud_upload_outlined),
         SyncState.unfinished => const StatusPill(label: 'Unfinished', color: AppColors.noData, icon: Icons.timelapse),
+        SyncState.tooShort => const StatusPill(label: 'Too short', color: AppColors.noData, icon: Icons.timer_off_outlined),
         SyncState.empty => const StatusPill(label: 'No GPS data', color: AppColors.noData, icon: Icons.gps_off),
       };
 }

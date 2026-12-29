@@ -10,7 +10,8 @@ import 'journey_store.dart';
 import 'local_db.dart';
 import 'road_api.dart';
 
-/// Uploads finished journeys in chunks. Safe to press twice or retry:
+/// Uploads finished journeys in chunks, only when the user presses an Upload
+/// button; until then they stay in the phone's database. Safe to press twice or retry:
 /// each chunk has a batch_id the server remembers.
 class Uploader {
   static Future<String>? _running;
@@ -31,20 +32,30 @@ class Uploader {
       return 'Server not reachable. Check Wi-Fi and the server address in Profile.';
     } finally {
       await JourneyStore.instance.refresh();
+      unawaited(JourneyStore.instance.refresh(lookUpNames: true)); // names appear when they arrive
     }
   }
 
   static Future<String> _uploadAll() async {
     final db = await LocalDb.instance.db;
-    final pending = await db.query('readings', columns: ['t'], where: 'uploaded=0', limit: 1);
-    if (pending.isEmpty) return 'Nothing new to upload.';
+    final waiting = await db.query('journeys',
+        where: 'ended IS NOT NULL AND EXISTS '
+            '(SELECT 1 FROM readings r WHERE r.journey_id=journeys.id AND r.uploaded=0)',
+        orderBy: 'started');
+    if (waiting.isEmpty) return 'Nothing new to upload.';
+    // the privacy trim leaves nothing of these, so they stay on the phone
+    final journeys = waiting
+        .where((j) => (j['ended'] as int) - (j['started'] as int) > 2 * kTrimSeconds * 1000)
+        .toList();
+    if (journeys.isEmpty) {
+      return 'Nothing to upload. Trips under ${2 * kTrimSeconds} seconds stay on this phone, because the '
+          'first and last $kTrimSeconds seconds are never sent.';
+    }
     // fail in seconds, not after the 60 s upload timeout, when the address is wrong
     if (!await RoadApi().health()) {
       return 'Server not reachable at ${AppSettings.instance.baseUrl}. '
           'Check Wi-Fi and the server address in Profile.';
     }
-    final journeys = await db.query('journeys',
-        where: 'ended IS NOT NULL', orderBy: 'started');
     var sent = 0;
 
     for (final j in journeys) {

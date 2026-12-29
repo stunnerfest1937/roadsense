@@ -7,6 +7,8 @@ os.environ["DB_PATH"] = ":memory:"  # replaced per-test below
 import pytest
 from fastapi.testclient import TestClient
 
+from app import db as D
+
 
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
@@ -32,7 +34,7 @@ def ride(spike_at=None, spike=12.0, seconds=60, hz=50, speed=10.0, seed=1):
 
 
 def test_health(client):
-    assert client.get("/health").json() == {"ok": True}
+    assert client.get("/health").json() == {"ok": True, "database": "postgresql" if D.DATABASE_URL else "sqlite"}
 
 
 def test_strong_impact_detected_and_idempotent(client):

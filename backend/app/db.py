@@ -9,6 +9,7 @@ SQLite-style SQL (? placeholders, INSERT OR IGNORE); for PostgreSQL, connect()
 returns a small wrapper that translates those and returns rows that work like sqlite3.Row.
 """
 import os
+import re
 import sqlite3
 from decimal import Decimal
 from urllib.parse import urlparse
@@ -54,6 +55,8 @@ POSTGRES_SCHEMA = [
       journey_id TEXT PRIMARY KEY, first_t BIGINT, last_t BIGINT)""",
     "CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)",
 ]
+
+MAX_PARAMS = 65535   # PostgreSQL's limit for one statement
 
 _ready = set()   # PostgreSQL databases whose tables were already checked by this process
 
@@ -176,11 +179,16 @@ class _Postgres:
         return _Cursor(cur)
 
     def executemany(self, sql, seq):
+        """For "INSERT ... VALUES (?,?)" only. Sends many rows per statement: psycopg's own
+        executemany uses pipeline mode, which Supabase's transaction pooler does not support."""
         rows = [tuple(p) for p in seq]
-        cur = self._conn.cursor()
-        if rows:   # psycopg sends the rows in one pipeline, not one round trip each
-            cur.executemany(_postgres_sql(sql, True), rows)
-        return _Cursor(cur)
+        if not rows:
+            return
+        head, one_row = re.fullmatch(r"(.*\bVALUES\s*)(\([?,\s]+\))\s*", sql, re.S | re.I).groups()
+        size = MAX_PARAMS // len(rows[0])
+        for i in range(0, len(rows), size):
+            part = rows[i:i + size]
+            self.execute(head + ",".join([one_row] * len(part)), [v for row in part for v in row])
 
     def commit(self):
         self._conn.commit()

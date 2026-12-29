@@ -6,7 +6,8 @@ import 'bump_detector.dart';
 import 'local_db.dart';
 import 'places_api.dart';
 
-enum SyncState { uploaded, pending, unfinished, empty }
+/// tooShort: nothing is left to upload once the privacy trim is taken off both ends.
+enum SyncState { uploaded, pending, unfinished, empty, tooShort }
 
 /// One recorded journey, as shown in Home, History and the detail screen.
 class JourneySummary {
@@ -60,12 +61,14 @@ class JourneySummary {
   }
 
   bool get finished => ended != null;
+  bool get tooShort => finished && ended!.difference(started).inMilliseconds <= 2 * kTrimSeconds * 1000;
   int get bumps => smallBumps + strongImpacts;
   String get shortId => id.substring(0, 8);
 
   SyncState get sync {
     if (!finished) return SyncState.unfinished;
     if (readings == 0) return SyncState.empty;
+    if (tooShort) return SyncState.tooShort;
     return pending == 0 ? SyncState.uploaded : SyncState.pending;
   }
 
@@ -87,7 +90,7 @@ class JourneyStore extends ChangeNotifier {
   int get totalJourneys => journeys.where((j) => j.finished).length;
   double get totalDistanceM => journeys.fold(0.0, (s, j) => s + j.distanceM);
   int get totalBumps => journeys.fold(0, (s, j) => s + j.bumps);
-  int get pendingReadings => journeys.where((j) => j.finished).fold(0, (s, j) => s + j.pending);
+  int get pendingReadings => journeys.where((j) => j.sync == SyncState.pending).fold(0, (s, j) => s + j.pending);
   int get pendingJourneys => journeys.where((j) => j.sync == SyncState.pending).length;
   DateTime? get firstJourney => journeys.isEmpty ? null : journeys.last.started;
 
@@ -184,13 +187,15 @@ class JourneyStore extends ChangeNotifier {
     return changed;
   }
 
-  /// Area names ("Baner → Hinjawadi") for finished journeys. Uses the points
-  /// just inside the privacy trim (the same data that gets uploaded), and the
-  /// server only returns area-level names. Offline: tried again next time.
+  /// Area names ("Baner → Hinjawadi") for uploaded journeys. Asking the server
+  /// for a name sends it a position, so journeys still only on this phone are
+  /// never looked up. Uses the points just inside the privacy trim (the same
+  /// data that was uploaded). Offline: tried again next time.
   Future<bool> _lookUpNames() async {
     final api = PlacesApi();
     var changed = false;
-    for (final j in journeys.where((j) => j.finished && j.readings > 0 && (j.startName == null || j.endName == null))) {
+    for (final j in journeys
+        .where((j) => j.sync == SyncState.uploaded && (j.startName == null || j.endName == null))) {
       final trim = kTrimSeconds * 1000;
       final (a, b) = await _db.endpointsBetween(
           j.id, j.started.millisecondsSinceEpoch + trim, j.ended!.millisecondsSinceEpoch - trim);

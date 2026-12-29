@@ -248,7 +248,7 @@ class Recorder extends ChangeNotifier {
     journeyId = null;
     paused = false;
     notifyListeners();
-    unawaited(JourneyStore.instance.refresh(lookUpNames: true));
+    unawaited(JourneyStore.instance.refresh()); // local only: nothing is sent until Upload is pressed
     return id;
   }
 

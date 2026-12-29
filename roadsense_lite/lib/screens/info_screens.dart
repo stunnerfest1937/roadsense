@@ -89,8 +89,8 @@ class PrivacyScreen extends StatelessWidget {
                 'name stays on this phone and is never uploaded.'),
         _Section(Icons.home_outlined, 'Home and work stay private',
             'The first and last 30 seconds of every journey are never uploaded, so where you start and stop is '
-                'not shared. Journey place names are looked up only at area level (e.g. "Baner") and from the '
-                'trimmed part of the trip.'),
+                'not shared. Journey place names are looked up only after you upload, at area level (e.g. "Baner") '
+                'and from the trimmed part of the trip.'),
         _Section(Icons.cloud_outlined, 'Where data goes',
             'Journeys are stored on this phone first and uploaded only when you press Upload, to the RoadSense '
                 'server set in Profile. Place searches go through that server to OpenStreetMap services; routing '

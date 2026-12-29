@@ -57,7 +57,8 @@ class RouteBody(BaseModel):
 
 @app.get("/health")
 def health():
-    return {"ok": True}
+    """Also names the database uploads go to, so a forgotten DATABASE_URL is easy to spot."""
+    return {"ok": True, "database": "postgresql" if D.DATABASE_URL else "sqlite"}
 
 
 @app.post("/upload")

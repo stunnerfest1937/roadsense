@@ -283,9 +283,12 @@ class _JourneyDetailScreenState extends State<JourneyDetailScreen> {
       ]);
     } else if (j.sync != SyncState.uploaded) {
       body = Text(
-          j.sync == SyncState.unfinished
-              ? 'This journey was not stopped properly (the app was closed while recording).'
-              : 'No readings were stored: GPS never had a fix.',
+          switch (j.sync) {
+            SyncState.unfinished => 'This journey was not stopped properly (the app was closed while recording).',
+            SyncState.tooShort => 'Too short to upload. The first and last 30 seconds of a trip are never sent, '
+                'so a trip must be longer than a minute.',
+            _ => 'No readings were stored: GPS never had a fix.',
+          },
           style: context.text.bodySmall);
     } else if (_serverLoading) {
       body = const LoadingView(message: 'Asking the server…');

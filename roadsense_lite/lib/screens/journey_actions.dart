@@ -17,9 +17,9 @@ Future<bool> startJourneyFlow(BuildContext context, Recorder recorder) async {
   final ok = await showConfirmDialog(
     context,
     title: 'Before you record',
-    message: 'RoadSense Lite records motion and GPS location while you drive and uploads '
-        'anonymous road-condition data. The first and last 30 seconds of each trip are never '
-        'uploaded. Mount the phone firmly and do not use it while driving.',
+    message: 'RoadSense Lite records motion and GPS location while you drive and saves them on '
+        'this phone. Journeys are uploaded, anonymously, only when you press Upload, and never the first '
+        'and last 30 seconds. Mount the phone firmly and do not use it while driving.',
     confirmLabel: 'I agree',
     icon: Icons.shield_outlined,
   );

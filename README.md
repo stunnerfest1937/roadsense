@@ -48,6 +48,7 @@ persistent disk or use PostgreSQL (below).
 ### Use PostgreSQL instead of SQLite (optional)
 
 Set `DATABASE_URL` before starting the server; without it the server uses the SQLite file as before.
+To check which one uploads go to, open `/health`: it shows `"database":"postgresql"` or `"sqlite"`.
 
 ```bash
 # 1. In PostgreSQL, once:  CREATE DATABASE roadsense;   (the server creates the tables itself)
@@ -60,6 +61,34 @@ python -m app.copy_to_postgres   # optional, once: copies roadsense.db into Post
 Special characters in the password must be URL-encoded (`@` → `%40`, `:` → `%3A`, `/` → `%2F`).
 To run the tests on PostgreSQL, give them an empty throwaway database (its tables are dropped before every test):
 `TEST_DATABASE_URL='postgresql://user:password@127.0.0.1:5432/roadsense_test' python -m pytest -q`.
+
+#### Supabase
+
+In the Supabase dashboard press **Connect** and copy the connection string for where the server runs:
+
+| Server runs on | Use | Looks like |
+|---|---|---|
+| Vercel | **Transaction pooler**, port 6543 | `postgresql://postgres.<project-ref>:<password>@<pooler-host>:6543/postgres?sslmode=require` |
+| Laptop, Render | **Session pooler**, port 5432 | `postgresql://postgres.<project-ref>:<password>@<pooler-host>:5432/postgres?sslmode=require` |
+
+The *direct* connection (`db.<project-ref>.supabase.co`) needs IPv6 unless you buy the IPv4 add-on, so avoid it.
+Set the string as `DATABASE_URL` on the server only. It contains the database password: never put it in the app or in git.
+
+On Vercel: project **Settings**: Root Directory `backend`, and `DATABASE_URL` under Environment Variables; then redeploy.
+
+Supabase also offers tables through its own web API. RoadSense does not use it, so close it for these tables. After the
+server has created them (open `/stats` once), run this in the Supabase **SQL Editor**:
+
+```sql
+ALTER TABLE batches       ENABLE ROW LEVEL SECURITY;
+ALTER TABLE readings      ENABLE ROW LEVEL SECURITY;
+ALTER TABLE marks         ENABLE ROW LEVEL SECURITY;
+ALTER TABLE events        ENABLE ROW LEVEL SECURITY;
+ALTER TABLE journey_cells ENABLE ROW LEVEL SECURITY;
+ALTER TABLE journey_times ENABLE ROW LEVEL SECURITY;
+ALTER TABLE meta          ENABLE ROW LEVEL SECURITY;
+```
+The server connects as `postgres`, the tables' owner, so it keeps working.
 
 ## 2. Point the app at your laptop
 
@@ -161,7 +190,7 @@ bump's `severity` (how many times the normal shake), which helps pick the ratios
 | Road map shows the wrong city / no blue dot | Tap **My location** and check that location permission is *Allow* with *precise location* on. |
 | Routes: *No places found* | Check the spelling or add the city (`Baner, Pune`). Press the keyboard's search key for a wider search. |
 | Routes: *Cannot reach the RoadSense server* while searching | Place search goes through the backend, so the backend must be running and reachable (same fix as the next row). |
-| Upload fails / map says *Could not load* | Open **Profile → Server** and press **Test**. Check that both devices are on the same Wi-Fi and that the server is running with `--host 0.0.0.0`. Open `http://<laptop-ip>:8000/health` in the phone's browser: it should show `{"ok":true}`. |
+| Upload fails / map says *Could not load* | Open **Profile → Server** and press **Test**. Check that both devices are on the same Wi-Fi and that the server is running with `--host 0.0.0.0`. Open `http://<laptop-ip>:8000/health` in the phone's browser: it should show `{"ok":true,"database":"postgresql"}` (or `"sqlite"`). |
 | Journeys show *Unknown area* | Place names are looked up through the backend after the trip. Make sure the server is reachable, then pull down to refresh the history. Very short trips (under about a minute) have no name because their ends are trimmed. |
 | Red errors everywhere in VS Code (`Target of URI doesn't exist: package:flutter/...`) | Run `flutter pub get` inside `roadsense_lite/`. |
 
@@ -190,7 +219,7 @@ bump's `severity` (how many times the normal shake), which helps pick the ratios
 
 | Endpoint | What it does |
 |---|---|
-| `GET /health` | `{"ok": true}` when the server is up. |
+| `GET /health` | `{"ok": true, "database": "postgresql"}` when the server is up. `"sqlite"` means `DATABASE_URL` is not set. |
 | `POST /upload` | Sensor readings of one journey, in chunks. |
 | `GET /cells?min_lat=…` | Road cells in a map area: condition, bad rate, passes, bumps, confidence and last update. The app turns the bad rate into the 0-100 quality score. |
 | `GET /events?…` | Detected bumps in a map area. |

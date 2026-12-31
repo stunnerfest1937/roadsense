@@ -14,6 +14,13 @@ TABLES = ("batches", "readings", "marks", "events", "journey_cells", "journey_ti
 
 
 @pytest.fixture(autouse=True)
+def fixed_now(monkeypatch):
+    """The synthetic rides are from Nov 2023; pretend it is a minute after them so nothing decays."""
+    from app import cells as C
+    monkeypatch.setattr(C, "NOW_OVERRIDE", 1_700_000_100_000)
+
+
+@pytest.fixture(autouse=True)
 def database(monkeypatch):
     from app import db as D
     from app import main as M

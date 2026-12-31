@@ -100,18 +100,32 @@ def upload(body: Upload):
 
 def _aggregate(db, cells: Optional[set] = None):
     rows = db.execute(
-        "SELECT jc.cell, COUNT(DISTINCT jc.journey_id) passes, SUM(jc.small) small, "
-        "SUM(jc.strong) strong, MAX(jt.last_t) last_t "
-        "FROM journey_cells jc LEFT JOIN journey_times jt ON jt.journey_id = jc.journey_id "
-        "GROUP BY jc.cell").fetchall()
-    out = {}
+        "SELECT jc.cell, jc.journey_id, jc.small, jc.strong, jt.last_t "
+        "FROM journey_cells jc LEFT JOIN journey_times jt ON jt.journey_id = jc.journey_id").fetchall()
+    now = C.now_ms()
+    acc = {}
     for r in rows:
         if cells is not None and r["cell"] not in cells:
             continue
-        cond, rate, conf = C.score_cell(r["passes"], r["small"], r["strong"])
-        out[r["cell"]] = {"condition": cond, "bad_rate": rate, "confidence": conf,
-                          "passes": r["passes"], "small": r["small"], "strong": r["strong"],
-                          "last_updated": r["last_t"]}  # epoch ms of the newest journey, or None
+        a = acc.setdefault(r["cell"], {"passes": 0, "small": 0, "strong": 0,
+                                       "eff_passes": 0.0, "eff_bad": 0.0, "last_t": None})
+        w = C.weight(r["last_t"], now)          # newer journeys count more
+        a["passes"] += 1
+        a["small"] += r["small"]
+        a["strong"] += r["strong"]
+        a["eff_passes"] += w
+        a["eff_bad"] += w * (r["small"] + 3 * r["strong"])
+        if r["last_t"] is not None and (a["last_t"] is None or r["last_t"] > a["last_t"]):
+            a["last_t"] = r["last_t"]
+    out = {}
+    for cell, a in acc.items():
+        cond, rate, conf = C.score_cell(a["passes"], a["small"], a["strong"], a["eff_passes"], a["eff_bad"])
+        out[cell] = {"condition": cond, "bad_rate": rate, "confidence": conf,
+                     "passes": a["passes"], "small": a["small"], "strong": a["strong"],
+                     "effective_passes": round(a["eff_passes"], 2),
+                     "effective_bad": round(a["eff_bad"], 2),
+                     "age_days": None if a["last_t"] is None else round(max(0, now - a["last_t"]) / 86_400_000, 1),
+                     "last_updated": a["last_t"]}  # epoch ms of the newest journey, or None
     return out
 
 
@@ -156,9 +170,9 @@ def route_score(body: RouteBody):
     if coverage < 0.2:
         condition = "insufficient"
     else:
-        bad = sum(a["small"] + 3 * a["strong"] for a in known) / len(known)  # per-cell avg
-        passes = sum(a["passes"] for a in known) / len(known)
-        rate = bad / max(passes, 1)
+        bad = sum(a["effective_bad"] for a in known) / len(known)   # per-cell avg, newer counts more
+        passes = sum(a["effective_passes"] for a in known) / len(known)
+        rate = bad / max(passes, 1e-9)
         condition = "good" if rate < 0.5 else "fair" if rate < 1.5 else "poor"
     return {
         "condition": condition,

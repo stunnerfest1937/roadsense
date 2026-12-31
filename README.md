@@ -277,3 +277,15 @@ Every push builds an installable app in GitHub Actions. Open the repository -> *
 **Artifacts** -> download `roadsense-lite-apk` (a zip containing `app-release.apk`). Send the APK to the phone
 (Drive, WhatsApp, email), open it, and allow "Install unknown apps" when Android asks. Then set the server address
 in **Profile -> Server**. The APK is signed with a debug key: fine for your project, not for the Play Store.
+
+## How road scores age (repaired and dodged potholes)
+
+- **Repairs:** every journey's observations lose half their weight every `HALF_LIFE_DAYS` (default 30, set by
+  environment variable). A pothole hit by 4 drivers and then driven over cleanly 90 days later drops from "poor"
+  to "good". The raw counts (`passes`, `small`, `strong`) are kept; the score uses `effective_passes` and
+  `effective_bad`.
+- **Old data only:** a cell whose observations are all old (less than 1 fresh-equivalent pass) is reported as
+  `insufficient`, not as good or poor. `age_days` says how old the newest observation is.
+- **Dodging:** the score is a rate (bumps per pass). If only 1 of 5 drivers hits a pothole it scores "fair"
+  (3 / 5 = 0.6), not "poor". Swerving is sideways motion; the detector measures vertical shake only.
+- Tests: `backend/tests/test_decay.py`.
